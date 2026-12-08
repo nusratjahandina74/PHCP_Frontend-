@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Plus, QrCode, ExternalLink, CreditCard } from "lucide-react";
+import { Plus, QrCode, ExternalLink, CreditCard, Printer } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import {
@@ -8,7 +8,9 @@ import {
   StatusBadge, Select, useToast,
 } from "../../components/common.jsx";
 import ResourceManager from "../../components/ResourceManager.jsx";
+import { PatientHealthCardPrint } from "../../components/PrintCards.jsx";
 import { api } from "../../api/crud.js";
+import { useOrgConfig } from "../../context/OrgConfigContext.jsx";
 
 const BLOOD = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"];
 const GENDER = ["male", "female", "other"];
@@ -27,40 +29,74 @@ export default function PatientsPage() {
         ]}
       />
 
-      {tab === "patients" && (
-        <ResourceManager
-          title="Patients"
-          subtitle="Register patients and manage their clinical profile"
-          itemLabel="patient"
-          createLabel="Register patient"
-          searchPlaceholder="Search by name, patient no or phone…"
-          resource={api.medical.patients}
-          filters={[
-            { name: "category", label: "All categories", options: ["general", "welfare"] },
-            { name: "status", label: "All statuses", options: ["active", "inactive"] },
-          ]}
-          defaults={{ category: "general", status: "active", gender: "male", isActive: true }}
-          fields={[
-            { name: "patientNo", label: "Patient no", col: true, placeholder: "Auto if blank" },
-            { name: "name", label: "Full name", required: true, col: true },
-            { name: "fatherName", label: "Father's name" },
-            { name: "motherName", label: "Mother's name" },
-            { name: "dob", label: "Date of birth", type: "date" },
-            { name: "gender", label: "Gender", type: "select", options: GENDER, col: true },
-            { name: "bloodGroup", label: "Blood group", type: "select", options: BLOOD, col: true },
-            { name: "phone", label: "Phone", col: true },
-            { name: "category", label: "Category", type: "select", options: ["general", "welfare"], col: true },
-            { name: "status", label: "Status", type: "select", options: ["active", "inactive"], col: true },
-            { name: "healthCardNo", label: "Health card no" },
-            { name: "photo", label: "Photo", type: "image" },
-            { name: "isActive", label: "Enabled", type: "boolean" },
-            { name: "address", label: "Address", type: "textarea", span: "full" },
-          ]}
-        />
-      )}
+      {tab === "patients" && <PatientsTab />}
 
       {tab === "cards" && <HealthCardsTab />}
     </div>
+  );
+}
+
+// Patients list with a per-row "Print health card" action (opens an A4 print
+// preview; the card has no qrToken here so the print component falls back to a
+// plain-text QR).
+function PatientsTab() {
+  const { org } = useOrgConfig();
+  const [printPatient, setPrintPatient] = useState(null);
+
+  return (
+    <>
+      <ResourceManager
+        title="Patients"
+        subtitle="Register patients and manage their clinical profile"
+        itemLabel="patient"
+        createLabel="Register patient"
+        searchPlaceholder="Search by name, patient no or phone…"
+        resource={api.medical.patients}
+        filters={[
+          { name: "category", label: "All categories", options: ["general", "welfare"] },
+          { name: "status", label: "All statuses", options: ["active", "inactive"] },
+        ]}
+        defaults={{ category: "general", status: "active", gender: "male", isActive: true }}
+        extraActions={(row) => (
+          <Button variant="ghost" size="icon" title="Print health card" onClick={() => setPrintPatient(row)}>
+            <Printer className="h-4 w-4" />
+          </Button>
+        )}
+        fields={[
+          { name: "patientNo", label: "Patient no", col: true, placeholder: "Auto if blank" },
+          { name: "name", label: "Full name", required: true, col: true },
+          { name: "fatherName", label: "Father's name" },
+          { name: "motherName", label: "Mother's name" },
+          { name: "dob", label: "Date of birth", type: "date" },
+          { name: "gender", label: "Gender", type: "select", options: GENDER, col: true },
+          { name: "bloodGroup", label: "Blood group", type: "select", options: BLOOD, col: true },
+          { name: "phone", label: "Phone", col: true },
+          { name: "category", label: "Category", type: "select", options: ["general", "welfare"], col: true },
+          { name: "status", label: "Status", type: "select", options: ["active", "inactive"], col: true },
+          { name: "healthCardNo", label: "Health card no" },
+          { name: "photo", label: "Photo", type: "image" },
+          { name: "isActive", label: "Enabled", type: "boolean" },
+          { name: "address", label: "Address", type: "textarea", span: "full" },
+        ]}
+      />
+
+      <Modal
+        open={!!printPatient}
+        onClose={() => setPrintPatient(null)}
+        title="Print health card"
+        size="md"
+        footer={
+          <>
+            <Button variant="outline" type="button" onClick={() => setPrintPatient(null)}>Close</Button>
+            <Button onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
+          </>
+        }
+      >
+        {printPatient && (
+          <PatientHealthCardPrint card={{ cardNo: printPatient.healthCardNo }} patient={printPatient} org={org} />
+        )}
+      </Modal>
+    </>
   );
 }
 
@@ -68,6 +104,7 @@ export default function PatientsPage() {
 // patient (the token + tamper hash are minted on the server).
 function HealthCardsTab() {
   const toast = useToast();
+  const { org } = useOrgConfig();
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({ page: 1, pages: 1, total: 0 });
   const [page, setPage] = useState(1);
@@ -78,6 +115,7 @@ function HealthCardsTab() {
   const [form, setForm] = useState({ patientId: "", expiresAt: "" });
   const [saving, setSaving] = useState(false);
   const [qr, setQr] = useState(null);
+  const [printRow, setPrintRow] = useState(null);
 
   useEffect(() => {
     api.medical.patients.list({ limit: 200 }).then((r) => setPatients(r.items || [])).catch(() => {});
@@ -133,7 +171,12 @@ function HealthCardsTab() {
     { key: "issuedAt", header: "Issued", render: (r) => (r.issuedAt ? new Date(r.issuedAt).toLocaleDateString("en-GB") : "—") },
     { key: "expiresAt", header: "Expires", render: (r) => (r.expiresAt ? new Date(r.expiresAt).toLocaleDateString("en-GB") : "—") },
     { key: "status", header: "Status", render: (r) => <StatusBadge status={r.status} /> },
-    { key: "actions", header: "", className: "text-right", render: (r) => <Button variant="ghost" size="sm" onClick={() => showQr(r)}><QrCode className="h-4 w-4" /> QR</Button> },
+    { key: "actions", header: "", className: "text-right", render: (r) => (
+      <div className="flex justify-end gap-1">
+        <Button variant="ghost" size="sm" onClick={() => showQr(r)}><QrCode className="h-4 w-4" /> QR</Button>
+        <Button variant="ghost" size="sm" title="Print card" onClick={() => setPrintRow(r)}><Printer className="h-4 w-4" /> Print card</Button>
+      </div>
+    ) },
   ];
 
   return (
@@ -188,6 +231,27 @@ function HealthCardsTab() {
               <ExternalLink className="h-3.5 w-3.5" /> Open verification page
             </a>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!printRow}
+        onClose={() => setPrintRow(null)}
+        title="Print health card"
+        size="md"
+        footer={
+          <>
+            <Button variant="outline" type="button" onClick={() => setPrintRow(null)}>Close</Button>
+            <Button onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
+          </>
+        }
+      >
+        {printRow && (
+          <PatientHealthCardPrint
+            card={printRow}
+            patient={patients.find((p) => String(p._id) === String(printRow.patientId))}
+            org={org}
+          />
         )}
       </Modal>
     </div>
