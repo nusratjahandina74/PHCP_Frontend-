@@ -78,13 +78,14 @@ export default function PortalLayout({ title, subtitle, accent = "indigo", navIt
         )}
       >
         <div className={cn("h-16 flex items-center gap-2 px-4 text-white", accentClass)}>
-          <div className="h-8 w-8 rounded-lg bg-white/20 flex items-center justify-center font-bold">
-            {org.shortName?.slice(0, 2) || "GB"}
-          </div>
-          <div className="leading-tight">
-            <div className="text-sm font-bold">{org.shortName || "GBSKS"}</div>
-            <div className="text-[11px] opacity-90">{title}</div>
-          </div>
+          {org.logoUrl ? (
+            <img src={org.logoUrl} alt="PHCP" className="h-8 w-8 rounded-full object-cover overflow-hidden shrink-0" />
+          ) : (
+            <div className="h-8 w-8 rounded-full bg-white/20 flex items-center justify-center font-bold shrink-0 overflow-hidden">
+              PH
+            </div>
+          )}
+          <div className="text-sm font-bold truncate">PHCP</div>
           <button className="ml-auto lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu">
             <X className="h-5 w-5" />
           </button>
