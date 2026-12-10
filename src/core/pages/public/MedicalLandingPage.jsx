@@ -6,8 +6,8 @@ import { Card } from "../../../components/ui/card";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
-import { Loading, useToast } from "../../components/common.jsx";
-import { Section, CmsSection, HeroSlider, Reveal, CountUp, HoverLift } from "./HomePage.jsx";
+import { useToast } from "../../components/common.jsx";
+import { Section, CmsSection, HeroSlider, Reveal, CountUp, HoverLift, HomeSkeleton } from "./HomePage.jsx";
 import pub from "../../api/publicApi.js";
 import { useOrgConfig } from "../../context/OrgConfigContext.jsx";
 import { useLang } from "../../context/LanguageContext.jsx";
@@ -32,6 +32,15 @@ export default function MedicalLandingPage() {
   const { t } = useLang();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [timedOut, setTimedOut] = useState(false);
+
+  // 3-second cold-start guard: show the shimmer skeleton only briefly, then
+  // render the full landing page with default content and hydrate with live CMS
+  // data as soon as the (possibly cold-starting) backend responds.
+  useEffect(() => {
+    const id = setTimeout(() => setTimedOut(true), 3000);
+    return () => clearTimeout(id);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -63,7 +72,7 @@ export default function MedicalLandingPage() {
     [data],
   );
 
-  if (loading) return <Loading label="Loading medical services…" />;
+  if (loading && !timedOut) return <HomeSkeleton />;
 
   const hero = data?.page?.hero || {};
   const doctors = data?.doctors || [];
