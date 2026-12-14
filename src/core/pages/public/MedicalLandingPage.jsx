@@ -1,24 +1,39 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Stethoscope, ShieldCheck, Heart, FlaskConical, Building, Phone, PhoneCall, Search, Loader2,
+  Quote, Users, Target, Eye, Megaphone, Newspaper, CalendarDays, CalendarClock, ArrowRight, Plus,
+  Pill, Syringe, Activity, HeartPulse, Baby, BadgeCheck, Clock,
 } from "lucide-react";
 import { Card } from "../../../components/ui/card";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { useToast } from "../../components/common.jsx";
-import { Section, CmsSection, HeroSlider, Reveal, CountUp, HoverLift, HomeSkeleton } from "./HomePage.jsx";
+import {
+  CmsSection, HeroSlider, Reveal, CountUp, HoverLift, HomeSkeleton, AboutSlider, GalleryGrid,
+  FaqAccordion, CtaBanner, cmsLink,
+} from "./HomePage.jsx";
 import pub from "../../api/publicApi.js";
 import { useOrgConfig } from "../../context/OrgConfigContext.jsx";
 import { useLang } from "../../context/LanguageContext.jsx";
 
 // ---------------------------------------------------------------------------
 // Primary Health Care landing page — /site/medical.
-// The hero, every section (Our healthcare mission, branch-wise services, doctor
-// schedules, lab facilities, welfare discounts, CTA…) and the live doctor /
-// welfare / branch data come from the CMS page "medical" plus the public API,
-// so the Super Admin edits everything from the Website CMS — zero hard-coding.
-// Sections render in the exact order defined in the CMS.
+// Visual identity: a calm, trust-focused CLINICAL / HEALTHCARE site — soft
+// rounded cards, teal + emerald badges, centred headings with a medical-cross
+// divider, and clear doctor / clinic timetable cards.
+//
+// Data: hero + CMS blocks come from CMS page "medical"; live doctors, welfare
+// schemes and branches from the public API; Services, News & Events, Notice
+// Board, Success Stories, About (+ 10-image slider), Gallery, FAQ and the
+// Chairman message are wired exactly like the GBSKS home page
+// (GET /api/public/home + /news?panel=public).
+//
+// Layout (top → bottom):
+//   Hero → Chairman message (full width) → stats → track appointment → hotline
+//   → About → Services → CMS blocks (doctors, timetable, labs…) → Welfare
+//   → Branches → Notice Board → News & Events → Stories → Gallery → FAQ → CTA
 // ---------------------------------------------------------------------------
 
 const DEFAULT_HERO = {
@@ -27,8 +42,63 @@ const DEFAULT_HERO = {
     "Affordable OPD & IPD care, diagnostics, pharmacy and welfare discount schemes — delivered with dignity across every branch.",
 };
 
+// Shown in the timetable strip only while no doctor has a schedule yet. Edit freely.
+const DEFAULT_CLINIC_BADGES = [
+  { icon: CalendarClock, label: "Manda 3–5 PM" },
+  { icon: CalendarClock, label: "Wednesday 9 AM–5 PM" },
+  { icon: BadgeCheck, label: "60 BDT Health Card & Free Medicines" },
+];
+
+const SERVICE_ICON = {
+  medical: Stethoscope, doctor: Stethoscope, heart: Heart, lab: FlaskConical, pharmacy: Pill, medicine: Pill,
+  vaccine: Syringe, emergency: Activity, care: HeartPulse, mother: Baby, child: Baby, card: BadgeCheck, branch: Building,
+};
+const serviceIcon = (s) => SERVICE_ICON[String(s?.icon || "").trim().toLowerCase()] || HeartPulse;
+const SOFT_TINTS = [
+  "bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300",
+  "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
+  "bg-rose-50 text-rose-600 dark:bg-rose-900/30 dark:text-rose-300",
+  "bg-sky-50 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300",
+];
+
+const isExternalHref = (href) => /^(https?:)?\/\//i.test(String(href || "").trim());
+
+// --- Centred heading with a medical-cross divider ---------------------------
+function CareHeader({ badge, title, desc, action }) {
+  return (
+    <div className="mx-auto mb-10 w-full text-center">
+      {badge && (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
+          <Plus className="h-3.5 w-3.5" /> {badge}
+        </span>
+      )}
+      <h2 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50 md:text-3xl">{title}</h2>
+      <div className="mx-auto mt-3 flex w-full max-w-xs items-center gap-3 text-teal-500">
+        <span className="h-px flex-1 bg-gradient-to-r from-transparent to-teal-300" />
+        <Plus className="h-4 w-4" />
+        <span className="h-px flex-1 bg-gradient-to-l from-transparent to-teal-300" />
+      </div>
+      {desc && <p className="mx-auto mt-4 w-full max-w-none leading-relaxed text-muted-foreground whitespace-pre-line">{desc}</p>}
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+function CareSection({ id, tone = "plain", children }) {
+  const bg = tone === "soft"
+    ? "bg-gradient-to-b from-teal-50/80 to-white dark:from-teal-950/20 dark:to-background"
+    : tone === "rose"
+      ? "bg-gradient-to-b from-rose-50/60 to-white dark:from-rose-950/10 dark:to-background"
+      : "";
+  return (
+    <section id={id} className={`scroll-mt-20 ${bg}`}>
+      <div className="mx-auto w-full max-w-7xl px-4 py-14">{children}</div>
+    </section>
+  );
+}
+
 export default function MedicalLandingPage() {
-  const { money, org, phone: fmtPhone } = useOrgConfig();
+  const { money, org: orgCfg, phone: fmtPhone, date } = useOrgConfig();
   const { t } = useLang();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -51,8 +121,13 @@ export default function MedicalLandingPage() {
       pub.get("/services", { params: { project: "medical" } }).catch(() => ({ data: { items: [] } })),
       pub.get("/branches", { params: { project: "medical" } }).catch(() => ({ data: { items: [] } })),
       pub.get("/projects").catch(() => ({ data: { items: [] } })),
+      // Same sources the GBSKS home page uses for News / About / Gallery / FAQ /
+      // Stories / Chairman message.
+      pub.get("/home").catch(() => ({ data: null })),
+      pub.get("/news", { params: { panel: "public" } }).catch(() => ({ data: { items: [] } })),
+      pub.get("/stories").catch(() => ({ data: { items: [] } })),
     ])
-      .then(([page, doctors, schemes, services, branches, projects]) => {
+      .then(([page, doctors, schemes, services, branches, projects, home, news, stories]) => {
         if (!alive) return;
         setData({
           page: page.data?.page || null,
@@ -61,6 +136,9 @@ export default function MedicalLandingPage() {
           services: services.data?.items || [],
           branches: branches.data?.items || [],
           project: (projects.data?.items || []).find((p) => p.key === "medical") || null,
+          home: home.data || {},
+          allNews: news.data?.items || [],
+          stories: stories.data?.items || [],
         });
       })
       .finally(() => alive && setLoading(false));
@@ -74,18 +152,16 @@ export default function MedicalLandingPage() {
 
   if (loading && !timedOut) return <HomeSkeleton />;
 
+  const home = data?.home || {};
+  const org = home.organization || orgCfg || {};
   const hero = data?.page?.hero || {};
   const doctors = data?.doctors || [];
   const schemes = data?.schemes || [];
-  const services = data?.services || [];
   const branches = data?.branches || [];
-  const hasDoctorsSection = sections.some((s) => s.type === "doctors");
-  const contentSections = sections.filter((s) => s.type !== "cta");
-  const ctaSections = sections.filter((s) => s.type === "cta");
+  const homeSections = [...(home.page?.sections || [])].filter((s) => s.isActive !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
 
-  // Hero slides: prefer the CMS slider, else fall back to the single hero
-  // fields so the banner always renders with a working appointment CTA.
-  const cmsSlides = (hero.slides || []).filter((s) => s && (s.image || s.heading || s.subheading));
+  // ---- Hero slides ---------------------------------------------------------
+  const cmsSlides = (hero.slides || []).filter((s) => s && (s.image || s.heading || s.subheading)).slice(0, 5);
   const slides = cmsSlides.length
     ? cmsSlides
     : [{
@@ -96,29 +172,142 @@ export default function MedicalLandingPage() {
         ctaLink: hero.ctaLink || "/site/apply?type=doctor-appointment&project=medical",
       }];
 
+  // ---- Chairman message (about.leadership → CMS leadership block) ----------
+  const aboutSingleton = home.about || {};
+  const leadershipItem = [...sections, ...homeSections].find((s) => s.type === "leadership")?.items?.[0];
+  const chairman = aboutSingleton.leadershipMessage || aboutSingleton.leadershipName
+    ? { message: aboutSingleton.leadershipMessage, name: aboutSingleton.leadershipName, title: aboutSingleton.leadershipTitle, photo: aboutSingleton.leadershipPhoto }
+    : leadershipItem
+      ? { message: leadershipItem.text, name: leadershipItem.title, title: leadershipItem.label, photo: leadershipItem.image }
+      : null;
+
+  // ---- About (story, mission/vision, up-to-10-image slider) ----------------
+  const aboutSec = sections.find((s) => s.type === "about") || null;
+  const secItems = aboutSec?.items || [];
+  const findItem = (re) => secItems.find((it) => re.test(String(it.label || it.icon || it.title || "").toLowerCase()));
+  const missionItem = findItem(/mission/);
+  const visionItem = findItem(/vision/);
+  const aboutImages = (aboutSingleton.images || []).filter((i) => i && i.image);
+  const about = {
+    heading: aboutSec?.title || aboutSingleton.heading || "About Primary Health Care",
+    subheading: aboutSec?.subtitle || aboutSingleton.subheading || "Who we are",
+    story: aboutSec?.body || aboutSingleton.story || org.about,
+    missionTitle: missionItem?.title || aboutSingleton.missionTitle || "Our Mission",
+    missionText: missionItem?.text || aboutSingleton.missionText,
+    visionTitle: visionItem?.title || aboutSingleton.visionTitle || "Our Vision",
+    visionText: visionItem?.text || aboutSingleton.visionText,
+    images: aboutImages.length ? aboutImages : (aboutSec?.image ? [{ image: aboutSec.image }] : []),
+  };
+  const hasAbout = Boolean(about.story || about.missionText || about.visionText || about.images.length);
+
+  // ---- Services (project services + /home, CMS block fallback) -------------
+  const svcOk = (s) => s && s.isActive !== false && s.title && (!s.projectKey || s.projectKey === "medical" || s.projectKey === "general");
+  const seenSvc = new Set();
+  let services = [...(data?.services || []), ...(home.services || [])].filter((s) => {
+    const key = s?._id || s?.title;
+    if (!svcOk(s) || seenSvc.has(key)) return false;
+    seenSvc.add(key);
+    return true;
+  });
+  const servicesSec = sections.find((s) => s.type === "services");
+  if (!services.length && servicesSec?.items?.length) {
+    services = servicesSec.items.map((it) => ({ title: it.title, description: it.text, link: it.link, icon: it.icon, label: it.label }));
+  }
+
+  // ---- News & Events / Notice Board (identical rules to GBSKS) -------------
+  const newsItems = (data?.allNews || []).length ? data.allNews : (home.news || []);
+  const notices = newsItems
+    .filter((n) => n && n.isActive !== false && String(n.category || "").toLowerCase() === "notice")
+    .slice(0, 6);
+  const seenNews = new Set();
+  const latestNews = [...(Array.isArray(home.news) ? home.news : []), ...(data?.allNews || [])]
+    .filter((n) => {
+      const key = n?._id || n?.slug;
+      if (!n || !n.title || n.isActive === false || seenNews.has(key)) return false;
+      seenNews.add(key);
+      if (String(n.category || "").toLowerCase() === "notice") return false;
+      const panels = Array.isArray(n.targetPanels) ? n.targetPanels : [];
+      return panels.length === 0 || panels.includes("public");
+    })
+    .sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0))
+    .slice(0, 6);
+
+  // ---- Success stories -----------------------------------------------------
+  const storyPool = (data?.stories || []).length ? data.stories : (home.stories || []);
+  const stories = storyPool
+    .filter((s) => s && s.isActive !== false && (s.story || s.title) && (!s.projectKey || s.projectKey === "medical" || s.projectKey === "general"))
+    .slice(0, 6);
+
+  // ---- Gallery & FAQ -------------------------------------------------------
+  const gallery = Array.isArray(home.gallery) ? home.gallery : [];
+  const faqSec = sections.find((s) => s.type === "faq") || homeSections.find((s) => s.type === "faq") || null;
+
+  // ---- Remaining CMS blocks (order preserved) ------------------------------
+  const HANDLED = ["stats", "services", "about", "gallery", "leadership", "faq", "cta"];
+  const contentSections = sections.filter((s) => !HANDLED.includes(s.type));
+  const hasDoctorsSection = sections.some((s) => s.type === "doctors");
+  const ctaSections = sections.filter((s) => s.type === "cta");
+
+  // ---- Doctor / clinic timetable (live doctor schedules) -------------------
+  const timetable = doctors.filter((d) => Array.isArray(d.schedule) && d.schedule.length).slice(0, 8);
+
+  const statCards = [
+    { icon: Stethoscope, label: "Registered doctors", value: doctors.length, count: true },
+    { icon: Building, label: "Service branches", value: branches.length, count: true },
+    { icon: FlaskConical, label: "Lab & diagnostics", value: "On-site" },
+    { icon: Heart, label: "Welfare support", value: schemes.length ? `${schemes.length} schemes` : "Yes" },
+  ];
+
   return (
-    <div>
+    <div className="w-full">
       {/* Hero — animated CMS-driven slider (auto-rotating, cross-fade). */}
       <HeroSlider slides={slides} org={org} page={data?.page} t={t} />
 
+      {/* Chairman's message — full width, straight under the hero. */}
+      {chairman && (chairman.message || chairman.name) && (
+        <section className="w-full bg-gradient-to-b from-teal-50 to-white dark:from-teal-950/20 dark:to-background">
+          <div className="mx-auto w-full max-w-7xl px-4 py-10">
+            <Reveal className="w-full">
+              <div className="relative w-full overflow-hidden rounded-[2rem] border border-teal-100 bg-white p-6 shadow-sm dark:border-teal-900/40 dark:bg-card md:p-10">
+                <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-teal-100/70 dark:bg-teal-900/20" />
+                <Plus className="pointer-events-none absolute right-8 top-8 h-16 w-16 text-teal-200 dark:text-teal-800" />
+                <div className="relative flex w-full flex-col items-center gap-6 md:flex-row md:items-start md:gap-10">
+                  <div className="flex shrink-0 flex-col items-center gap-3 text-center">
+                    {chairman.photo ? (
+                      <img src={chairman.photo} alt={chairman.name || "Chairman"} className="h-36 w-36 rounded-full border-4 border-white object-cover shadow-lg ring-4 ring-teal-200 dark:border-card dark:ring-teal-800" />
+                    ) : (
+                      <div className="flex h-36 w-36 items-center justify-center rounded-full bg-teal-100 text-teal-700 ring-4 ring-teal-200"><Users className="h-12 w-12" /></div>
+                    )}
+                    <div className="leading-tight">
+                      {chairman.name && <div className="text-lg font-bold">{chairman.name}</div>}
+                      {chairman.title && <div className="mt-1 text-sm font-medium text-teal-700 dark:text-teal-400">{chairman.title}</div>}
+                    </div>
+                  </div>
+                  <div className="w-full">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
+                      <Heart className="h-3.5 w-3.5" /> Message from the Chairman
+                    </span>
+                    <Quote className="my-3 h-8 w-8 text-teal-300" />
+                    {chairman.message && <p className="w-full whitespace-pre-line text-base leading-relaxed text-muted-foreground md:text-lg">{chairman.message}</p>}
+                  </div>
+                </div>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+      )}
+
       {/* Animated stat strip */}
-      <section className="border-b bg-muted/40">
-        <div className="mx-auto max-w-7xl px-4 py-10">
+      <section className="border-b bg-white dark:bg-background">
+        <div className="mx-auto w-full max-w-7xl px-4 py-10">
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            {[
-              { icon: Stethoscope, label: "Registered doctors", value: doctors.length, count: true },
-              { icon: Building, label: "Service branches", value: branches.length, count: true },
-              { icon: FlaskConical, label: "Lab & diagnostics", value: "On-site" },
-              { icon: Heart, label: "Welfare support", value: schemes.length ? `${schemes.length} schemes` : "Yes" },
-            ].map((s, i) => (
+            {statCards.map((s, i) => (
               <Reveal key={s.label} delay={i * 0.07}>
                 <HoverLift>
-                  <Card className="p-5">
-                    <s.icon className="h-6 w-6 mb-2 text-rose-600 dark:text-rose-400" />
-                    <div className="text-2xl font-extrabold">
-                      {s.count ? <CountUp value={s.value} /> : s.value}
-                    </div>
-                    <div className="text-sm text-muted-foreground mt-0.5">{s.label}</div>
+                  <Card className="rounded-3xl border-teal-100 p-5 dark:border-teal-900/40">
+                    <div className={`mb-3 flex h-11 w-11 items-center justify-center rounded-2xl ${SOFT_TINTS[i % SOFT_TINTS.length]}`}><s.icon className="h-6 w-6" /></div>
+                    <div className="text-2xl font-extrabold">{s.count ? <CountUp value={s.value} /> : s.value}</div>
+                    <div className="mt-0.5 text-sm text-muted-foreground">{s.label}</div>
                   </Card>
                 </HoverLift>
               </Reveal>
@@ -132,19 +321,13 @@ export default function MedicalLandingPage() {
         <TrackAppointmentWidget doctors={doctors} org={org} />
       </Reveal>
 
-      {/* Emergency hotline — prominent, always-visible call bar. Number comes
-          from the CMS organization profile (org.hotline / org.phone). */}
+      {/* Emergency hotline — prominent, always-visible call bar. */}
       {(org.hotline || org.phone) && (
         <Reveal>
           <section className="bg-rose-700 text-white">
-            <div className="mx-auto max-w-7xl px-4 py-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-center">
-              <span className="inline-flex items-center gap-2 font-semibold">
-                <PhoneCall className="h-5 w-5" /> Emergency &amp; 24/7 Hotline
-              </span>
-              <a
-                href={`tel:${String(org.hotline || org.phone).replace(/[^\d+]/g, "")}`}
-                className="text-lg font-bold hover:underline"
-              >
+            <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-4 text-center">
+              <span className="inline-flex items-center gap-2 font-semibold"><PhoneCall className="h-5 w-5" /> Emergency &amp; 24/7 Hotline</span>
+              <a href={`tel:${String(org.hotline || org.phone).replace(/[^\d+]/g, "")}`} className="text-lg font-bold hover:underline">
                 {fmtPhone(org.hotline || org.phone)}
               </a>
             </div>
@@ -152,13 +335,145 @@ export default function MedicalLandingPage() {
         </Reveal>
       )}
 
-      {/* Editable CMS blocks in order: Our healthcare mission, branch-wise
-          services, live Doctors, doctor schedules & lab facilities, welfare. */}
-      {contentSections.map((s) => (
-        <Reveal key={s.key || s.title}>
-          <CmsSection section={s} services={services} courses={[]} doctors={doctors} money={money} />
-        </Reveal>
-      ))}
+      {/* About — full-width text, Mission & Vision side by side, then slider */}
+      {hasAbout && (
+        <CareSection id="about">
+          <Reveal className="w-full">
+            <CareHeader badge={about.subheading} title={about.heading} desc={about.story} />
+            {(about.missionText || about.visionText) && (
+              <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2">
+                {about.missionText && (
+                  <Card className="w-full rounded-3xl border-teal-100 bg-teal-50/60 p-6 dark:border-teal-900/40 dark:bg-teal-950/20">
+                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-teal-600 text-white"><Target className="h-6 w-6" /></div>
+                    <h3 className="text-lg font-bold">{about.missionTitle}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{about.missionText}</p>
+                  </Card>
+                )}
+                {about.visionText && (
+                  <Card className="w-full rounded-3xl border-emerald-100 bg-emerald-50/60 p-6 dark:border-emerald-900/40 dark:bg-emerald-950/20">
+                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white"><Eye className="h-6 w-6" /></div>
+                    <h3 className="text-lg font-bold">{about.visionTitle}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{about.visionText}</p>
+                  </Card>
+                )}
+              </div>
+            )}
+            {about.images.length > 0 && <div className="mt-8 w-full"><AboutSlider images={about.images.slice(0, 10)} /></div>}
+          </Reveal>
+        </CareSection>
+      )}
+
+      {/* Our Medical Services — soft rounded cards */}
+      {services.length > 0 && (
+        <CareSection id="services" tone="soft">
+          <CareHeader badge="Care for everyone" title="Our Medical Services" desc={servicesSec?.body} />
+          <div className="grid w-full gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {services.map((s, i) => {
+              const Icon = serviceIcon(s);
+              const href = s.link ? cmsLink(s.link) : "";
+              return (
+                <Reveal key={s._id || s.title || i} delay={(i % 3) * 0.07} className="h-full">
+                  <HoverLift className="h-full">
+                    <Card className="flex h-full flex-col rounded-3xl border-teal-100 p-6 shadow-sm dark:border-teal-900/40">
+                      <div className="mb-4 flex items-start justify-between gap-3">
+                        <div className={`flex h-14 w-14 items-center justify-center rounded-2xl ${SOFT_TINTS[i % SOFT_TINTS.length]}`}><Icon className="h-7 w-7" /></div>
+                        <Badge className="rounded-full border-0 bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">{s.label || "Healthcare"}</Badge>
+                      </div>
+                      <h3 className="text-lg font-bold">{s.title}</h3>
+                      {s.description && <p className="mt-2 flex-1 text-sm text-muted-foreground line-clamp-4">{s.description}</p>}
+                      {href && (
+                        <Button asChild variant="outline" className="mt-5 self-start rounded-full border-teal-200 text-teal-700 hover:bg-teal-50">
+                          {isExternalHref(href)
+                            ? <a href={href}>Learn more <ArrowRight className="h-4 w-4" /></a>
+                            : <Link to={href}>Learn more <ArrowRight className="h-4 w-4" /></Link>}
+                        </Button>
+                      )}
+                    </Card>
+                  </HoverLift>
+                </Reveal>
+              );
+            })}
+          </div>
+        </CareSection>
+      )}
+
+      {/* Doctor & clinic timetable — live from doctor schedules */}
+      <CareSection id="timetable">
+        <CareHeader badge="Plan your visit" title="Doctor & Clinic Timetable" desc="Visiting hours of our doctors and clinic days, at a glance." />
+        {timetable.length === 0 ? (
+          <div className="flex w-full flex-wrap justify-center gap-3">
+            {DEFAULT_CLINIC_BADGES.map((b) => (
+              <span key={b.label} className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-800 dark:border-teal-800 dark:bg-teal-950/30 dark:text-teal-300">
+                <b.icon className="h-4 w-4" /> {b.label}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="grid w-full gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {timetable.map((d, i) => (
+                <Reveal key={d._id || i} delay={(i % 4) * 0.06} className="h-full">
+                  <Card className="h-full rounded-3xl border-teal-100 p-5 dark:border-teal-900/40">
+                    <div className="mb-3 flex items-center gap-3">
+                      {d.photo ? (
+                        <img src={d.photo} alt={d.name} className="h-12 w-12 rounded-full border-2 border-teal-200 object-cover" />
+                      ) : (
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-teal-100 text-teal-700"><Stethoscope className="h-6 w-6" /></div>
+                      )}
+                      <div className="min-w-0 leading-tight">
+                        <div className="truncate font-semibold">{d.name}</div>
+                        {d.specialization && <div className="truncate text-xs text-muted-foreground">{d.specialization}</div>}
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      {d.schedule.map((sl, si) => (
+                        <div key={si} className="flex items-center gap-2 rounded-xl bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-900 dark:bg-teal-950/30 dark:text-teal-200">
+                          <Clock className="h-3.5 w-3.5 shrink-0" /> {sl.day} {fmtTime(sl.startTime)}–{fmtTime(sl.endTime)}
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                </Reveal>
+              ))}
+            </div>
+            <div className="mt-6 flex w-full flex-wrap justify-center gap-3">
+              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+                <BadgeCheck className="h-4 w-4" /> 60 BDT Health Card &amp; Free Medicines
+              </span>
+            </div>
+          </>
+        )}
+      </CareSection>
+
+      {/* CMS blocks in order: mission, doctors, lab facilities, text, etc. */}
+      {contentSections.map((s) => {
+        if (s.type === "text") {
+          const items = (s.items || []).filter((it) => it && (it.title || it.text || it.label));
+          return (
+            <CareSection key={s.key || s.title} tone="rose">
+              <CareHeader badge={s.subtitle} title={s.title} desc={s.body} />
+              {items.length > 0 && (
+                <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {items.map((it, i) => (
+                    <HoverLift key={i} className="h-full">
+                      <Card className="h-full rounded-3xl border-rose-100 p-5 dark:border-rose-900/30">
+                        {it.label && <Badge className="mb-2 rounded-full border-0 bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">{it.label}</Badge>}
+                        {it.title && <h3 className="font-semibold">{it.title}</h3>}
+                        {it.text && <p className="mt-1 text-sm text-muted-foreground">{it.text}</p>}
+                      </Card>
+                    </HoverLift>
+                  ))}
+                </div>
+              )}
+            </CareSection>
+          );
+        }
+        return (
+          <Reveal key={s.key || s.title}>
+            <CmsSection section={s} services={[]} courses={[]} doctors={doctors} org={org} money={money} date={date} />
+          </Reveal>
+        );
+      })}
 
       {/* Fallback doctor directory when the CMS has no "doctors" block yet. */}
       {!hasDoctorsSection && (
@@ -173,48 +488,160 @@ export default function MedicalLandingPage() {
 
       {/* Welfare schemes — live */}
       {schemes.length > 0 && (
-        <Reveal>
-          <Section title="Welfare & Support Schemes" subtitle="Healthcare that no one is denied">
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {schemes.map((w) => (
-                <HoverLift key={w._id} className="h-full">
-                  <Card className="p-5 h-full">
-                    <ShieldCheck className="h-6 w-6 text-emerald-600 mb-3" />
-                    <h3 className="font-semibold">{w.name}</h3>
-                    {w.description && <p className="text-sm text-muted-foreground mt-1">{w.description}</p>}
-                    {w.percent ? <Badge variant="success" className="mt-3">{w.percent}% discount</Badge> : null}
-                  </Card>
-                </HoverLift>
-              ))}
-            </div>
-          </Section>
-        </Reveal>
+        <CareSection id="welfare" tone="soft">
+          <CareHeader badge="Healthcare that no one is denied" title="Welfare & Support Schemes" />
+          <div className="grid w-full gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {schemes.map((w) => (
+              <HoverLift key={w._id} className="h-full">
+                <Card className="h-full rounded-3xl border-emerald-100 p-6 dark:border-emerald-900/40">
+                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30"><ShieldCheck className="h-6 w-6" /></div>
+                  <h3 className="font-semibold">{w.name}</h3>
+                  {w.description && <p className="mt-1 text-sm text-muted-foreground">{w.description}</p>}
+                  {w.percent ? <Badge variant="success" className="mt-3 rounded-full">{w.percent}% discount</Badge> : null}
+                </Card>
+              </HoverLift>
+            ))}
+          </div>
+        </CareSection>
       )}
 
       {/* Branch coverage — live */}
       {branches.length > 0 && (
-        <Reveal>
-          <Section title="Find us near you" subtitle="Branch-wise medical services" muted action={{ to: "/site/branches", label: "Branch locator" }}>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {branches.slice(0, 8).map((b) => (
-                <HoverLift key={b._id} className="h-full">
-                  <Card className="p-4 h-full">
-                    <Building className="h-5 w-5 text-rose-700 dark:text-rose-400 mb-2" />
-                    <h3 className="font-medium">{b.name}</h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">{[b.upazila, b.district, b.division].filter(Boolean).join(", ")}</p>
-                    {b.phone && <p className="text-xs mt-2 flex items-center gap-1 text-muted-foreground"><Phone className="h-3 w-3" /> {fmtPhone(b.phone)}</p>}
+        <CareSection id="branches">
+          <CareHeader
+            badge="Branch-wise medical services"
+            title="Find us near you"
+            action={<Button asChild variant="outline" className="rounded-full"><Link to="/site/branches">Branch locator <ArrowRight className="h-4 w-4" /></Link></Button>}
+          />
+          <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {branches.slice(0, 8).map((b) => (
+              <HoverLift key={b._id} className="h-full">
+                <Card className="h-full rounded-3xl border-teal-100 p-5 dark:border-teal-900/40">
+                  <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-teal-100 text-teal-700"><Building className="h-5 w-5" /></div>
+                  <h3 className="font-semibold">{b.name}</h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{[b.upazila, b.district, b.division].filter(Boolean).join(", ")}</p>
+                  {b.phone && <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><Phone className="h-3 w-3" /> {fmtPhone(b.phone)}</p>}
+                </Card>
+              </HoverLift>
+            ))}
+          </div>
+        </CareSection>
+      )}
+
+      {/* Notice Board */}
+      <CareSection id="notices" tone="soft">
+        <CareHeader badge="Official updates" title="Notice Board" />
+        {notices.length === 0 ? (
+          <Card className="w-full rounded-3xl p-6 text-center text-sm text-muted-foreground">{t("home.noticesEmpty") || "No notices at the moment."}</Card>
+        ) : (
+          <div className="w-full space-y-3">
+            {notices.map((n) => (
+              <Card key={n._id || n.slug} className="flex w-full items-center gap-4 rounded-2xl border-l-4 border-l-teal-500 p-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700"><Megaphone className="h-5 w-5" /></div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{n.title}</p>
+                  <span className="text-xs text-muted-foreground">{date(n.publishedAt)}</span>
+                </div>
+                <Link to={`/site/news/${n.slug}`} className="shrink-0 rounded-full bg-teal-50 px-3 py-1 text-sm font-semibold text-teal-700 hover:bg-teal-100">View</Link>
+              </Card>
+            ))}
+          </div>
+        )}
+      </CareSection>
+
+      {/* News & Events */}
+      {latestNews.length > 0 && (
+        <CareSection id="news">
+          <CareHeader
+            badge="Stay updated"
+            title="Latest News & Events"
+            action={<Button asChild variant="outline" className="rounded-full"><Link to="/site/news">All news &amp; events <ArrowRight className="h-4 w-4" /></Link></Button>}
+          />
+          <div className="grid w-full gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {latestNews.map((n, i) => (
+              <Reveal key={n._id || n.slug || i} delay={(i % 3) * 0.07} className="h-full">
+                <HoverLift className="h-full">
+                  <Link to={`/site/news/${n.slug}`} className="block h-full">
+                    <Card className="flex h-full flex-col overflow-hidden rounded-3xl border-teal-100 p-0 dark:border-teal-900/40">
+                      <div className="group aspect-video overflow-hidden bg-muted">
+                        {n.image ? (
+                          <img src={n.image} alt={n.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-teal-100 to-emerald-50"><Newspaper className="h-10 w-10 text-teal-700" /></div>
+                        )}
+                      </div>
+                      <div className="flex flex-1 flex-col p-5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <Badge className="rounded-full border-0 bg-teal-100 capitalize text-teal-800">{n.category || "news"}</Badge>
+                          <CalendarDays className="h-3.5 w-3.5" /> <span>{date(n.publishedAt)}</span>
+                        </div>
+                        <h3 className="mt-2 font-semibold line-clamp-2">{n.title}</h3>
+                        {n.excerpt && <p className="mt-1 flex-1 text-sm text-muted-foreground line-clamp-3">{n.excerpt}</p>}
+                        <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-teal-700 dark:text-teal-400">Read more <ArrowRight className="h-4 w-4" /></span>
+                      </div>
+                    </Card>
+                  </Link>
+                </HoverLift>
+              </Reveal>
+            ))}
+          </div>
+        </CareSection>
+      )}
+
+      {/* Success Stories */}
+      {stories.length > 0 && (
+        <CareSection id="stories" tone="rose">
+          <CareHeader badge="Voices of care" title="Success Stories" />
+          <div className="grid w-full gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {stories.map((s, i) => (
+              <Reveal key={s._id || s.title || i} delay={(i % 3) * 0.07} className="h-full">
+                <HoverLift className="h-full">
+                  <Card className="flex h-full flex-col rounded-3xl border-rose-100 p-6 dark:border-rose-900/30">
+                    <Heart className="mb-3 h-6 w-6 text-rose-400" />
+                    <p className="flex-1 whitespace-pre-line text-sm text-muted-foreground line-clamp-6">{s.story}</p>
+                    <div className="mt-4 flex items-center gap-3">
+                      {s.photo ? (
+                        <img src={s.photo} alt={s.personName || s.title} loading="lazy" className="h-12 w-12 rounded-full border-2 border-rose-100 object-cover" />
+                      ) : (
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600"><HeartPulse className="h-5 w-5" /></div>
+                      )}
+                      <div className="min-w-0 leading-tight">
+                        <div className="truncate text-sm font-semibold">{s.personName || s.title}</div>
+                        {s.title && s.personName && <div className="truncate text-xs text-muted-foreground">{s.title}</div>}
+                      </div>
+                    </div>
                   </Card>
                 </HoverLift>
-              ))}
-            </div>
-          </Section>
-        </Reveal>
+              </Reveal>
+            ))}
+          </div>
+        </CareSection>
+      )}
+
+      {/* Gallery — 4-column grid */}
+      {gallery.length > 0 && (
+        <CareSection id="gallery">
+          <CareHeader
+            badge="Moments of care"
+            title="Gallery"
+            action={gallery.length > 8 ? <Button asChild variant="outline" className="rounded-full"><Link to="/site/gallery">View all photos <ArrowRight className="h-4 w-4" /></Link></Button> : null}
+          />
+          <GalleryGrid items={gallery} limit={8} />
+        </CareSection>
+      )}
+
+      {/* FAQ accordion */}
+      {faqSec && (faqSec.items || []).length > 0 && (
+        <CareSection id="faq" tone="soft">
+          <CareHeader badge={faqSec.subtitle || "Got questions?"} title={faqSec.title || "Frequently Asked Questions"} desc={faqSec.body} />
+          <FaqAccordion items={faqSec.items} theme="medical" />
+        </CareSection>
       )}
 
       {/* Closing call-to-action — CMS-managed, with a safe default. */}
       {(ctaSections.length > 0 ? ctaSections : [DEFAULT_CTA]).map((s) => (
         <Reveal key={s.key || s.title}>
-          <CmsSection section={s} />
+          <CtaBanner section={s} org={org} theme="medical" fallbackLink="/site/apply?type=doctor-appointment&project=medical" eyebrow={s.subtitle || "We are here for you"} />
         </Reveal>
       ))}
     </div>
@@ -249,14 +676,14 @@ const statusMeta = (status) => STATUS_META[String(status || "").toLowerCase()] |
 
 function TrackInfo({ label, value }) {
   return (
-    <div className="rounded-lg border bg-card p-3">
+    <div className="rounded-2xl border bg-card p-3">
       <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className="font-semibold">{value ?? "—"}</div>
     </div>
   );
 }
 
-function TrackAppointmentWidget({ doctors = [], org }) {
+function TrackAppointmentWidget({ doctors = [] }) {
   const toast = useToast();
   const [value, setValue] = useState("");
   const [loading, setLoading] = useState(false);
@@ -302,8 +729,8 @@ function TrackAppointmentWidget({ doctors = [], org }) {
 
   return (
     <section className="border-b bg-gradient-to-b from-rose-50/70 to-teal-50/40 dark:from-rose-950/20 dark:to-teal-950/10">
-      <div className="mx-auto max-w-7xl px-4 py-12">
-        <div className="mx-auto max-w-3xl">
+      <div className="mx-auto w-full max-w-7xl px-4 py-12">
+        <div className="mx-auto w-full max-w-3xl">
           <div className="mb-6 text-center">
             <h2 className="inline-flex items-center gap-2 text-2xl font-bold tracking-tight text-rose-700 dark:text-rose-400">
               <Search className="h-5 w-5" /> Track Appointment
@@ -311,36 +738,29 @@ function TrackAppointmentWidget({ doctors = [], org }) {
             <p className="mt-1 text-sm text-muted-foreground">Enter the phone number you booked with, or your Appointment ID.</p>
           </div>
 
-          <Card className="p-6">
+          <Card className="rounded-3xl p-6">
             <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row">
-              <Input
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                placeholder="Phone number or Appointment ID"
-                className="flex-1"
-              />
-              <Button type="submit" disabled={loading} className="bg-rose-600 text-white hover:bg-rose-700">
+              <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Phone number or Appointment ID" className="flex-1" />
+              <Button type="submit" disabled={loading} className="rounded-full bg-rose-600 text-white hover:bg-rose-700">
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                 {loading ? "Tracking…" : "Track"}
               </Button>
             </form>
 
             {notFound && (
-              <div className="mt-5 rounded-lg border border-dashed border-rose-300 bg-rose-50/70 p-4 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/20 dark:text-rose-300">
+              <div className="mt-5 rounded-2xl border border-dashed border-rose-300 bg-rose-50/70 p-4 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/20 dark:text-rose-300">
                 No appointment found for these details. Please check and try again.
               </div>
             )}
 
             {result && (
               <div className="mt-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-muted/40 p-4">
                   <div>
                     <div className="text-xs uppercase tracking-wide text-muted-foreground">Appointment ID</div>
                     <div className="font-mono font-semibold">{String(result.id || "").slice(-8).toUpperCase() || "—"}</div>
                   </div>
-                  <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${meta.cls}`}>
-                    {meta.label}
-                  </span>
+                  <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${meta.cls}`}>{meta.label}</span>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -350,33 +770,29 @@ function TrackAppointmentWidget({ doctors = [], org }) {
                 </div>
 
                 {result.handledNote && (
-                  <div className="rounded-lg border bg-amber-50/70 p-3 text-sm text-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+                  <div className="rounded-2xl border bg-amber-50/70 p-3 text-sm text-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
                     <span className="font-semibold">Note: </span>{result.handledNote}
                   </div>
                 )}
 
                 {doctor ? (
-                  <div className="rounded-lg border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-800 dark:bg-teal-950/20">
+                  <div className="rounded-2xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-800 dark:bg-teal-950/20">
                     <div className="flex items-center gap-2 font-semibold text-teal-800 dark:text-teal-300">
                       <Stethoscope className="h-4 w-4" /> {doctor.name}
                     </div>
                     {(doctor.specialization || doctor.qualification) && (
-                      <div className="mt-1 text-sm text-muted-foreground">
-                        {[doctor.specialization, doctor.qualification].filter(Boolean).join(" · ")}
-                      </div>
+                      <div className="mt-1 text-sm text-muted-foreground">{[doctor.specialization, doctor.qualification].filter(Boolean).join(" · ")}</div>
                     )}
                     {Array.isArray(doctor.schedule) && doctor.schedule.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         {doctor.schedule.map((s, i) => (
-                          <span key={i} className="rounded-md border bg-background/60 px-2 py-0.5 text-xs">{scheduleText(s)}</span>
+                          <span key={i} className="rounded-full border bg-background/60 px-2.5 py-0.5 text-xs">{scheduleText(s)}</span>
                         ))}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-                    Doctor schedule will be confirmed by our team.
-                  </div>
+                  <div className="rounded-2xl border border-dashed p-3 text-sm text-muted-foreground">Doctor schedule will be confirmed by our team.</div>
                 )}
               </div>
             )}
