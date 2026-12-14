@@ -3,6 +3,7 @@ import {
   LayoutDashboard, ShieldCheck, Building2, Users, Globe2, Settings,
   Stethoscope, CalendarDays, CalendarClock, Activity, BedDouble, HeartPulse,
   FileText, FlaskConical, Pill, Receipt,
+  User,
 } from "lucide-react";
 import PortalLayout from "../../layouts/PortalLayout.jsx";
 import { getCoreUser } from "../../api/coreClient.js";
@@ -59,6 +60,10 @@ export const MEDICAL_NAV_GROUPS = [
       { to: "/medical/organization", label: "Logo & Brand", icon: Settings },
     ],
   },
+  {
+    label: "Account",
+    items: [{ to: "/medical/profile", label: "My Profile", icon: User }],
+  },
 ];
 
 export default function MedicalLayout() {
@@ -72,7 +77,7 @@ export default function MedicalLayout() {
     .map(({ adminOnly, ...g }) => g);
 
   return (
-    <PortalLayout title="Medical" subtitle="PHCP Project Super Admin" accent="rose" navGroups={groups}>
+    <PortalLayout profilePath="/medical/profile" title="Medical" subtitle="PHCP Project Super Admin" accent="rose" navGroups={groups}>
       <Outlet />
     </PortalLayout>
   );
