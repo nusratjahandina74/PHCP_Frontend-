@@ -156,11 +156,11 @@ function CareHeader({ badge, title, desc, action }) {
   return (
     <div className="mx-auto mb-10 w-full text-center">
       {badge && (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-800 dark:bg-teal-900/40 dark:text-teal-300 brand-subheading">
           <Plus className="h-3.5 w-3.5" /> {badge}
         </span>
       )}
-      <h2 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50 md:text-3xl">{title}</h2>
+      <h2 className="mt-3 text-2xl font-bold tracking-tight brand-heading md:text-3xl">{title}</h2>
       <div className="mx-auto mt-3 flex w-full max-w-xs items-center gap-3 text-teal-500">
         <span className="h-px flex-1 bg-gradient-to-r from-transparent to-teal-300" />
         <Plus className="h-4 w-4" />
@@ -381,7 +381,7 @@ export default function MedicalLandingPage() {
                     </div>
                   </div>
                   <div className="w-full">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-800 dark:bg-teal-900/40 dark:text-teal-300 brand-subheading">
                       <Heart className="h-3.5 w-3.5" /> Message from the Chairman
                     </span>
                     <Quote className="my-3 h-8 w-8 text-teal-300" />
